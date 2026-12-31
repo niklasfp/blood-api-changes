@@ -1,0 +1,25 @@
+# Made by split.mjs on every deploy
+/site/data/
+
+# Built by `blood build -o bloodapi`
+/bloodapi
+/bloodapi.exe
+
+# Caches
+/.work/
+.blood/
+node_modules/
+
+# Systems and editors
+.DS_Store
+Thumbs.db
+*~
+*.swp
+.idea/
+.vscode/
+.zed/
+
+# Local settings and logs
+.env
+.env.*
+*.log

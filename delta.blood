@@ -1,0 +1,142 @@
+/// What one release changed, as one JSON file of the history.
+namespace bloodapi
+
+@derive(Copy)
+pub struct Counts { pub added: u64 = 0, pub removed: u64 = 0, pub changed: u64 = 0, pub bodies: u64 = 0 }
+
+priv fn put_field(mut o: std.bytes.Bytes, key: str, value: str) {
+    if value.len() == 0 { return }
+    o.push_str(",\"$key\":")
+    std.json.push_str(mut o, value)
+}
+
+priv fn put_list(mut o: std.bytes.Bytes, xs: Vec<str>) {
+    o.push_byte('[')
+    for i in 0..xs.len() { if i > 0 { o.push_byte(',') }; std.json.push_str(mut o, xs[i]) }
+    o.push_byte(']')
+}
+
+/// A symbol's public face. File, line and body are left out, so equal text means an unchanged API.
+pub fn face(s: Symbol) -> str {
+    let o = std.bytes.Bytes.new()
+    o.push_str("{\"k\":")
+    std.json.push_str(mut o, s.kind)
+    put_field(mut o, "p", s.package)
+    o.push_str(",\"ns\":")
+    std.json.push_str(mut o, s.ns)
+    put_field(mut o, "s", s.sig)
+    if s.variants.len() > 0 { o.push_str(",\"v\":"); put_list(mut o, s.variants) }
+    put_field(mut o, "a", s.attrs)
+    if s.members.len() > 0 {
+        o.push_str(",\"m\":[")
+        for i in 0..s.members.len() {
+            if i > 0 { o.push_byte(',') }
+            let m = s.members[i]
+            put_list(mut o, if m.doc.len() > 0 { [m.name.clone(), m.text.clone(), m.doc.clone()] } else { [m.name.clone(), m.text.clone()] })
+        }
+        o.push_byte(']')
+    }
+    if s.sealed { o.push_str(",\"x\":true") }
+    put_field(mut o, "d", s.doc)
+    o.push_byte('}')
+    o.to_str() ?? ""
+}
+
+priv fn put_manifest(mut o: std.bytes.Bytes, m: Manifest) {
+    o.push_str("{\"name\":")
+    std.json.push_str(mut o, m.name)
+    put_field(mut o, "path", m.path)
+    put_field(mut o, "doc", m.doc)
+    if m.caps is .Some(caps) { o.push_str(",\"caps\":"); put_list(mut o, caps) }
+    o.push_str(",\"deps\":")
+    put_list(mut o, m.deps)
+    if m.ffi { o.push_str(",\"ffi\":true") }
+    o.push_byte('}')
+}
+
+/// Starts a new `"key":` entry on its own line.
+priv fn put_key(mut o: std.bytes.Bytes, mut first: bool, key: str) {
+    o.push_str(if first { "\n" } else { ",\n" })
+    first = false
+    std.json.push_str(mut o, key)
+    o.push_byte(':')
+}
+
+/// The release as a delta from `prev`, or in full when there is none.
+pub fn delta(prev: Option<Release>, next: Release) -> (str, Counts) {
+    let o = std.bytes.Bytes.new()
+    let n = Counts {}
+    o.push_str("{\n\"tag\":")
+    std.json.push_str(mut o, next.tag)
+    o.push_str(",\n\"date\":")
+    std.json.push_str(mut o, next.date)
+    o.push_str(",\n\"commit\":")
+    std.json.push_str(mut o, next.commit)
+    o.push_str(",\n\"rules\":")
+    o.push_str(std.json.encode(next.rules))
+
+    let old_packages = if prev is .Some(p) { p.packages.clone() } else { std.BTreeMap.new<str, Manifest>() }
+    let old_symbols = if prev is .Some(p) { p.symbols.clone() } else { std.BTreeMap.new<str, Symbol>() }
+
+    o.push_str(",\n\"packages\":{")
+    let first = true
+    for e in next.packages.entries_cloned() {
+        if old_packages.get_view(e.0) is .Some(was) && was == e.1 { continue }
+        put_key(mut o, mut first, e.0)
+        put_manifest(mut o, e.1)
+    }
+    for name in old_packages.keys_cloned() {
+        if next.packages.contains(name) { continue }
+        put_key(mut o, mut first, name)
+        o.push_str("null")
+    }
+
+    let symbols = std.bytes.Bytes.new()
+    let bodies = std.bytes.Bytes.new()
+    let lines = std.bytes.Bytes.new()
+    let first_line = true
+    let first_symbol = true
+    let first_body = true
+    for e in next.symbols.entries_cloned() {
+        let s = e.1
+        let now = face(s)
+        if old_symbols.get_view(e.0) is .Some(was) {
+            if was.body != s.body {
+                put_key(mut bodies, mut first_body, e.0)
+                bodies.push_byte('[')
+                std.json.push_str(mut bodies, s.file)
+                bodies.push_str(",${s.line}]")
+            }
+            if face(was) == now {
+                if was.body != s.body { n.bodies += 1 }
+                // Same declaration, new place: a line on its own when the file is the same.
+                else if was.file != s.file || was.line != s.line {
+                    put_key(mut lines, mut first_line, e.0)
+                    if was.file == s.file { lines.push_u64(s.line) }
+                    else { lines.push_byte('['); std.json.push_str(mut lines, s.file); lines.push_str(",${s.line}]") }
+                }
+                continue
+            }
+            n.changed += 1
+        } else { n.added += 1 }
+        put_key(mut symbols, mut first_symbol, e.0)
+        symbols.push_str(now[0..now.len() - 1])
+        put_field(mut symbols, "f", s.file)
+        symbols.push_str(",\"l\":${s.line}}")
+    }
+    // 0: gone. 1: still declared, but no longer exported.
+    for name in old_symbols.keys_cloned() {
+        if next.symbols.contains(name) { continue }
+        n.removed += 1
+        put_key(mut symbols, mut first_symbol, name)
+        symbols.push_str(if next.hidden.contains(name) { "1" } else { "0" })
+    }
+    o.push_str("\n},\n\"bodies\":{")
+    o.push_bytes(bodies)
+    o.push_str("\n},\n\"lines\":{")
+    o.push_bytes(lines)
+    o.push_str("\n},\n\"symbols\":{")
+    o.push_bytes(symbols)
+    o.push_str("\n}}\n")
+    (o.to_str() ?? "", n)
+}

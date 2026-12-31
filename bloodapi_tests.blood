@@ -1,0 +1,80 @@
+namespace bloodapi
+
+priv fn api_of(src: str) -> FileApi fails { blood_syntax.Rejected } { read_api(Unit.parse(src.clone())?) }
+
+priv fn release(tag: str, src: str) -> Release fails { Failure } {
+    assemble(tag, "", "", [
+        ("pkg/shop/package.blood", "/// Sells.\nPackage {\n    name: \"shop\"\n    caps: [.Net, .Fs]\n    deps: [Dep { name: \"http\" }]\n}\n"),
+        ("pkg/shop/shop.blood", src.clone()),
+    ])?
+}
+
+test "a signature stops at the body, even after requires" {
+    let api = api_of("namespace a.b\npub fn half(n: u64) -> u64 requires n > 1 { n / 2 }\npub fn one() -> u64 = @intrinsic(\"one\")\n")?
+    assert api.symbols[0].sig == "fn a.b.half(n: u64) -> u64 requires n > 1"
+    assert api.symbols[1].sig == "fn a.b.one() -> u64"
+}
+
+test "names that start at the namespace root are absolute" {
+    assert qualify("std.text", "std.Vec.len") == "std.Vec.len"
+    assert qualify("std.text", "find") == "std.text.find"
+    assert qualify("cache", "Cache.new") == "cache.Cache.new"
+}
+
+test "layout and comments do not change a declaration" {
+    let a = api_of("namespace a\npub enum E { B { x: u32, y: u8 } }\npub fn f() -> u8 { 1 }\n")?
+    let b = api_of("namespace a\npub enum E {\n  B {\n    x: u32 // left\n    y: u8\n  }\n}\npub fn f() -> u8 {\n  // one\n  1\n}\n")?
+    assert a.symbols[0].members[0].text == "B { x: u32, y: u8 }"
+    assert b.symbols[0].members[0].text == a.symbols[0].members[0].text
+    assert a.symbols[1].body == b.symbols[1].body
+}
+
+test "private fields seal a struct and stay out of its members" {
+    let api = api_of("namespace a\n/// Doc.\n@derive(Copy)\npub struct S {\n    /// Shown.\n    pub x: u8 = 1,\n    priv y: u8\n}\npriv fn hid() {}\n")?
+    let s = api.symbols[0]
+    assert s.sealed && s.members.len() == 1
+    assert s.members[0].text == "x: u8 = 1" && s.members[0].doc == "Shown."
+    assert s.doc == "Doc." && s.attrs == "@derive(Copy)"
+    assert api.hidden[0] == "a.hid"
+}
+
+test "a delta holds only what differs" {
+    let old = release("v0.0.1", "namespace shop\npub fn keep() {}\npub fn drop() {}\npub fn hide() {}\npub fn grow() {}\n")?
+    let new = release("v0.0.2", "namespace shop\npub fn keep() { 1 }\npriv fn hide() {}\npub fn grow(n: u8) {}\npub fn fresh() {}\n")?
+    let (text, n) = delta(.Some(old), new)
+    assert n.added == 1 && n.removed == 2 && n.changed == 1 && n.bodies == 1
+    assert text.contains("\"shop.drop\":0")
+    assert text.contains("\"shop.hide\":1")
+    assert text.contains("\"shop.keep\":[\"pkg/shop/shop.blood\",2]")
+    assert text.contains("\"packages\":{\n}")
+}
+
+test "a declaration that only moved records its new line" {
+    let old = release("v0.0.1", "namespace shop\npub fn a() {}\npub fn b() {}\n")?
+    let new = release("v0.0.2", "namespace shop\n\n\npub fn a() {}\npub fn b() { 1 }\n")?
+    let (text, n) = delta(.Some(old), new)
+    assert text.contains("\"lines\":{\n\"shop.a\":4\n}")
+    assert n.changed == 0 && n.bodies == 1
+}
+
+test "only the newest releases are kept" {
+    assert newest_of(["1", "2", "3"], 2) == ["2", "3"]
+    assert newest_of(["1", "2"], 5) == ["1", "2"]
+}
+
+test "functions on a private type are not public" {
+    let r = release("v0.0.1", "namespace shop\npriv struct Cart {}\npub fn Cart.total() {}\npub fn open() {}\n")?
+    assert !r.symbols.contains("shop.Cart.total") && r.symbols.contains("shop.open")
+}
+
+test "a file the parser refuses stops the run" {
+    let refused = try { let _ = release("v0.0.1", "namespace shop\npub fn (\n")?; false } catch { Failure { why } => why.contains("pkg/shop/shop.blood") }
+    assert refused
+}
+
+test "tests and examples are not API" {
+    assert is_api_source("pkg/http/client.blood")
+    assert !is_api_source("pkg/http/client_tests.blood")
+    assert !is_api_source("pkg/ui/examples/a.blood")
+    assert !is_api_source("releases/migrations/to-0.0.24.blood")
+}

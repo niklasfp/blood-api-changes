@@ -1,0 +1,140 @@
+/// What the vendored parser takes from the rest of the compiler, cut down to what it uses.
+/// Sources: compiler/ir/{diag,id,codes,ty,sig,pat_role}.blood, compiler/def.blood and
+/// compiler/codec/{nominal,type/derive}.blood in Blood. (c) 2026 Anomaly, MIT.
+namespace blood_syntax
+
+@derive(Eq, Copy)
+pub enum Code { Syntax, OldSyntax, UnboundName, UnclosedDelimiter, UnterminatedString }
+@derive(Eq, Copy)
+pub enum Site { Text { lo: u32, hi: u32 }, Whole }
+pub enum DiagArg { Word { text: str }, Num { value: u64 } }
+pub struct Diag { pub code: Code, pub site: Site, pub args: Vec<DiagArg> }
+pub struct Rejected { pub diags: Vec<Diag> }
+
+pub trait Ordinal { fn of(value: u64) -> Self from {}; fn index(id: Self) -> u64 }
+@inline
+pub fn ordinal_word(value: u64) -> u32 requires value <= std.u32.MAX_U64 { value.to_u32() }
+
+@derive(Eq, Copy)
+pub enum Binder { View, Mut, Move }
+@derive(Eq, Copy)
+pub enum DeferKind { Always, OnFail }
+@derive(Eq, Copy)
+pub enum DeclOwnership { Affine, Copy, Linear }
+
+pub fn builtin_self_member(member: str) -> bool { member == "copy" || member == "clone" || member == "to_owned" }
+pub fn primitive_type(name: str) -> Option<bool> {
+    if scalar_spelled(name) is .Some || name == "str" || name == "bool" { .Some(true) } else { .None }
+}
+
+pub const IDENT_MAX: u64 = 128
+@derive(Copy)
+pub struct ScalarRow { pub bits: u8, pub signed: bool, pub float: bool }
+pub fn scalar_row(k: std.meta.Scalar) -> ScalarRow {
+    match k {
+        .U8 => ScalarRow { bits: 8, signed: false, float: false }
+        .U16 => ScalarRow { bits: 16, signed: false, float: false }
+        .U32 => ScalarRow { bits: 32, signed: false, float: false }
+        .U64 => ScalarRow { bits: 64, signed: false, float: false }
+        .I8 => ScalarRow { bits: 8, signed: true, float: false }
+        .I16 => ScalarRow { bits: 16, signed: true, float: false }
+        .I32 => ScalarRow { bits: 32, signed: true, float: false }
+        .I64 => ScalarRow { bits: 64, signed: true, float: false }
+        .F16 => ScalarRow { bits: 16, signed: false, float: true }
+        .F32 => ScalarRow { bits: 32, signed: false, float: true }
+        .F64 => ScalarRow { bits: 64, signed: false, float: true }
+        .Bool => ScalarRow { bits: 1, signed: false, float: false }
+    }
+}
+pub fn scalar_spelled(spell: str) -> Option<std.meta.Scalar> {
+    let bytes: [u8] = spell
+    scalar_spelled_bytes(bytes, 0u64, bytes.len)
+}
+
+/// The tag the `n` bytes from `lo` spell, or `Option.None` when out of bounds or not a numeric
+/// scalar. Every reader of a written scalar name (a type, a literal suffix) goes through this one
+/// byte match, so no stage can spell the set differently.
+pub fn scalar_spelled_bytes(spell: [u8], lo: u64, n: u64) -> Option<std.meta.Scalar> {
+    if lo > spell.len() || n > spell.len() - lo { return .None }
+    if n == 2 {
+        if spell[lo + 1u64] != '8' { return .None }
+        match spell[lo] {
+            'u' => .Some(std.meta.Scalar.U8)
+            'i' => .Some(std.meta.Scalar.I8)
+            _ => .None
+        }
+    } else if n == 3 {
+        let b0 = spell[lo]; let b1 = spell[lo + 1u64]; let b2 = spell[lo + 2u64]
+        if b0 == 'u' {
+            if b1 == '6' && b2 == '4' { .Some(std.meta.Scalar.U64) }
+            else if b1 == '3' && b2 == '2' { .Some(std.meta.Scalar.U32) }
+            else if b1 == '1' && b2 == '6' { .Some(std.meta.Scalar.U16) }
+            else { .None }
+        } else if b0 == 'i' {
+            if b1 == '6' && b2 == '4' { .Some(std.meta.Scalar.I64) }
+            else if b1 == '3' && b2 == '2' { .Some(std.meta.Scalar.I32) }
+            else if b1 == '1' && b2 == '6' { .Some(std.meta.Scalar.I16) }
+            else { .None }
+        } else if b0 == 'f' {
+            if b1 == '6' && b2 == '4' { .Some(std.meta.Scalar.F64) }
+            else if b1 == '3' && b2 == '2' { .Some(std.meta.Scalar.F32) }
+            else if b1 == '1' && b2 == '6' { .Some(std.meta.Scalar.F16) }
+            else { .None }
+        } else { .None }
+    } else { .None }
+}
+
+/// The numeric scalar a type or suffix spelling `spell[lo..hi]` names (including `F16`), or
+/// `Option.None` when it names none. `hex` refuses every float spelling: `f16`, `f32` and `f64`
+/// are hex digits in that radix. This only recognizes scalar spellings; callers still gate
+/// literal admission (`compiler/syntax/parse/lex.blood` and `compiler/resolve/literal.blood`
+/// currently accept only `F32` and `F64` as float literal suffixes and reject `f16`).
+pub fn numeric_suffix_bytes(spell: [u8], lo: u64, hi: u64, hex: bool) -> Option<std.meta.Scalar> {
+    if lo > hi || hi > spell.len() { return .None }
+    let n = hi - lo
+    if n == 3 {
+        if scalar_spelled_bytes(spell, lo, 3u64) is .Some(k) {
+            if !(hex && scalar_row(k).float) { return .Some(k) }
+        }
+    } else if n == 2 {
+        if scalar_spelled_bytes(spell, lo, 2u64) is .Some(k) { return .Some(k) }
+    }
+    .None
+}
+
+/// A whole numeric spelling's suffix: how many trailing bytes it owns and the scalar it names.
+pub fn numeric_suffix(spell: str, hex: bool) -> (u64, Option<std.meta.Scalar>) {
+    let bytes: [u8] = spell
+    let n = bytes.len
+    if n >= 3 && numeric_suffix_bytes(bytes, n - 3u64, n, hex) is .Some(k) { return (3u64, Option.Some { value: k }) }
+    if n >= 2 && numeric_suffix_bytes(bytes, n - 2u64, n, hex) is .Some(k) { return (2u64, Option.Some { value: k }) }
+    (0u64, Option.None)
+}
+
+/// The base (`16`, `8`, or `2`) selected by the byte after a leading `0` in an integer literal, or
+/// `0` for decimal. Lowercase `0x`/`0o`/`0b` is canonical; uppercase `0X`/`0O`/`0B` is accepted at
+/// the input edge and lowered to raw bits in resolve so no radix text enters the canonical store.
+/// Token admission, type-size parsing, and literal resolution all read this one helper.
+@inline
+pub fn integer_radix(prefix: u8) -> u8 {
+    if prefix == 'x' || prefix == 'X' { 16u8 }
+    else if prefix == 'o' || prefix == 'O' { 8u8 }
+    else if prefix == 'b' || prefix == 'B' { 2u8 }
+    else { 0u8 }
+}
+
+/// The largest magnitude an integer spelling with `suffix` holds; a negative signed minimum carries
+/// the extra magnitude. `Option.None` refuses a float suffix or a negative unsigned literal. An
+/// unsuffixed integer is untyped (`std.u64.MAX` positive; `2^63` negative, matching `i64` min),
+/// checked against its expected scalar type later. The lexer's token limit and the resolver's
+/// literal limit both come from here.
+pub fn codec_magnitude_limit(suffix: str, negative: bool) -> Option<u64> {
+    if suffix.len == 0 { .Some(if negative { 1u64 << 63 } else { std.u64.MAX }) }
+    else if scalar_spelled(suffix) is .Some(k) {
+        let r = scalar_row(k)
+        let bits = r.bits.to_u64()
+        if r.float || (negative && !r.signed) { .None }
+        else if r.signed { .Some((1u64 << (bits - 1)) - (if negative { 0u64 } else { 1u64 })) }
+        else { .Some(std.u64.MAX >> (64 - bits)) }
+    } else { .None }
+}

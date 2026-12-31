@@ -1,0 +1,101 @@
+# Every night: look for a new Blood release. Only when there is one, add it, commit and deploy.
+# A push to main tests the code, picks up any missing release and deploys.
+name: Pages
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# `shell: bash` turns on pipefail, so a failure is not hidden by `| tee`.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # How many releases the page keeps, newest first. Raising it brings nothing back by itself: see Limits in the README.
+  KEEP: 25
+  BLOOD_REPO: https://github.com/anomalyco/blood.git
+  # The commit of the v0.0.28 tag, whose installer is run below. The installer checks SHA-256 sums.
+  INSTALLER_COMMIT: c3b7430d145ebedb7248e0b92a86780d14c8c211
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      deploy: ${{ steps.look.outputs.work }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Look for a new Blood release
+        id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        run: ./ci/look.sh >> "$GITHUB_OUTPUT"
+
+      - name: Install Blood
+        if: steps.look.outputs.work == 'true'
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/$INSTALLER_COMMIT/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$(cat .blood-version)"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Test and build
+        if: steps.look.outputs.work == 'true'
+        run: |
+          blood test
+          blood build -o "$RUNNER_TEMP/bloodapi"
+
+      - name: Add missing releases
+        if: steps.look.outputs.work == 'true'
+        run: |
+          "$RUNNER_TEMP/bloodapi" --keep "$KEEP" --cache "$RUNNER_TEMP/blood.git" | tee -a "$GITHUB_STEP_SUMMARY"
+          # A mistake in Blood's own migration rules should not hold the page back.
+          "$RUNNER_TEMP/bloodapi" --check | tee -a "$GITHUB_STEP_SUMMARY" || echo "::warning::Not every published rename matches"
+
+      - name: Build the page's data
+        if: steps.look.outputs.work == 'true'
+        run: node split.mjs --check | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit
+        if: steps.look.outputs.work == 'true'
+        env:
+          LATEST: ${{ steps.look.outputs.latest }}
+        run: |
+          git add history
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Add Blood $LATEST"
+          git push
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.look.outputs.work == 'true'
+        with:
+          path: site
+
+  deploy:
+    needs: update
+    if: needs.update.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

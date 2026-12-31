@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Blood API changes</title>
+<meta name="claude:search" content="Interactive API diff for the Blood programming language. Pick a release or a span of releases on a timeline, filter by added, changed, removed, moved, likely breaking or kind of symbol, and drill from packages to single functions with inline signature diffs, linked symbols, used-by lists, per-symbol history and links to release notes. Dark maroon page. Also: API changelog, breaking changes browser, release comparison, apidiff.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Every public API change between Blood releases: filter by kind of change, drill into packages and follow any symbol through its history.">
+<meta property="og:title" content="Blood API changes"><meta property="og:description" content="What each Blood release added, changed, moved and removed, down to single functions.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2c5 8 9 12 9 18a9 9 0 0 1-18 0c0-6 4-10 9-18z' fill='%23d9574a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Ground is dried-blood maroon; the four change colours carry all the meaning. */
+:root{--bg:#1b1012;--deep:#140b0d;--panel:#261719;--line:#432a2d;--ink:#f3e8e2;--dim:#bfa8a2;--link:#f0b9a4;
+--add:#a3c585;--del:#f2806f;--chg:#e5b765;--mov:#c6abe4;--doc:#a99a94;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:70px}
+body{margin:0;color-scheme:dark;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,38px);line-height:1.1;font-weight:700;letter-spacing:-.01em}
+h2{font-size:20px;line-height:1.25;margin:34px 0 10px}h3{font-size:16px}
+code,pre,.m{font-family:var(--mono)}code{font-size:.9em;overflow-wrap:anywhere}
+button,input{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;min-height:44px}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.wrap{max-width:1320px;margin:auto;padding-inline:max(16px,3vw)}
+.dim{color:var(--dim)}.sm{font-size:14px}
+.added{color:var(--add)}.removed,.private{color:var(--del)}.changed{color:var(--chg)}.moved{color:var(--mov)}.docs,.body{color:var(--doc)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{position:sticky;top:0;z-index:9;background:var(--deep);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;gap:16px;align-items:center;height:60px}
+header b a{color:var(--ink);white-space:nowrap}
+.find{position:relative;flex:1;max-width:560px;margin-left:auto}
+#q{width:100%;height:44px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 12px}
+#q::placeholder{color:var(--dim)}
+#hits{position:absolute;inset:50px 0 auto auto;width:min(680px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--deep);border:1px solid var(--line);border-radius:6px;box-shadow:0 14px 40px #0009}
+#hits a{display:block;padding:9px 12px;color:var(--ink);font:14px/1.4 var(--mono);overflow-wrap:anywhere}
+#hits a[aria-selected=true],#hits a:hover{background:var(--panel);text-decoration:none}
+#hits p{padding:12px}
+</style>
+<header><div class="wrap"><b><a href="#" id="home">Blood API changes</a></b>
+<div class="find"><input id="q" type="search" placeholder="Go to any symbol" aria-label="Go to any symbol" autocomplete="off" spellcheck="false"><div id="hits" role="listbox" hidden></div></div></div></header>
+<style>
+#band{background:var(--deep);border-bottom:1px solid var(--line);padding-block:18px 14px}
+.cmp{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px;color:var(--dim)}
+@media(max-width:600px){.cmp{gap:6px;flex-wrap:nowrap}.cmp .fr{display:none}select{padding:0 6px}}
+select{font:500 16px var(--mono);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;height:44px;padding:0 10px}
+.step{width:44px;border:1px solid var(--line);border-radius:6px;font-size:20px;line-height:1}.step:disabled{opacity:.35;cursor:default}
+.step:not(:disabled):hover,select:hover{border-color:var(--link)}
+#band h1{margin:12px 0 2px}
+#strip{display:flex;gap:3px;margin-top:12px;overflow-x:auto;padding-bottom:4px;user-select:none}
+#strip button{flex:1 0 56px;padding:0 0 6px;border-radius:5px;border:1px solid transparent;display:block;color:var(--dim)}
+#strip button:not(:disabled):hover{background:var(--panel)}#strip button:disabled{cursor:default;opacity:.6}
+#strip .in{background:var(--panel);color:var(--ink);border-color:#7a4a48}
+#strip i{display:flex;height:56px;flex-direction:column;justify-content:flex-end;align-items:center;gap:1px;pointer-events:none}
+#strip i+i{height:42px;justify-content:flex-start;border-top:1px solid var(--line)}
+#strip u{display:block;width:60%}
+#strip span{font:500 13px var(--mono);display:block;padding-top:5px;pointer-events:none}
+#strip small{font-size:13px;display:block;pointer-events:none}
+.rels{display:grid;gap:2px;font-size:14px;margin-top:8px}
+.rels p{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center}.rels a{padding:6px 0}.rels .m{font-weight:500}
+#rel details{border:0}#rel summary{font-size:14px;color:var(--link);padding:6px 0;min-height:0}
+</style>
+<section id="band"><div class="wrap">
+<div class="cmp"><button class="step" id="prev" aria-label="Earlier release">‹</button><label><span class="fr">From </span><select id="a" aria-label="From release"></select></label><label>to <select id="z" aria-label="To release"></select></label><button class="step" id="next" aria-label="Later release">›</button></div>
+<h1 id="title">Loading releases</h1><p class="sm dim"><span id="hint"></span> <span id="made"></span></p>
+<div id="strip" role="group" aria-label="Changes per release"></div><div id="rel"></div></div></section>
+<style>
+#body{display:grid;grid-template-columns:286px minmax(0,1fr);gap:36px;padding-block:22px 80px}
+#main{transition:opacity .15s}#body.busy #main{opacity:.45}.src:not([href]){visibility:hidden}
+#body.solo{display:block}#body.solo #side{display:none}
+#side{position:sticky;top:78px;align-self:start;max-height:calc(100vh - 94px);overflow:auto;padding:2px}
+#side h2{font-size:14px;margin:18px 0 8px;color:var(--dim);font-weight:500}
+@media(max-width:900px){#body{display:block}#side{position:static;max-height:none;margin-bottom:18px;overflow:visible}}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+@media(max-width:900px){.tiles{grid-template-columns:repeat(4,1fr)}.tiles .wide{grid-column:span 2}}
+.tiles button{text-align:left;border:1px solid var(--line);border-radius:7px;padding:7px 10px;background:var(--panel);line-height:1.2;transition:background .15s,border-color .15s}
+.tiles b{display:block;font:600 21px var(--mono)}.tiles span{font-size:13px;color:var(--dim)}
+.tiles button:hover{border-color:currentColor}
+.tiles [aria-pressed=true]{background:color-mix(in srgb,currentColor 20%,var(--bg));border-color:currentColor}.tiles [aria-pressed=true] span{color:var(--ink)}
+.tiles .wide{grid-column:span 2}.tiles .zero{opacity:.5}.breaking{color:var(--del)}
+#text{width:100%;height:44px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 12px}#text::placeholder{color:var(--dim)}
+#kinds{display:flex;flex-wrap:wrap;gap:6px}
+@media(max-width:900px){#kinds{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}#kinds button{flex:none}}
+#kinds button,.pill{border:1px solid var(--line);border-radius:22px;padding:0 12px;min-height:36px;font-size:14px;color:var(--dim)}
+#kinds button:hover,.pill:hover{color:var(--ink);border-color:var(--dim)}
+#kinds [aria-pressed=true],.pill[aria-pressed=true]{color:var(--bg);background:var(--link);border-color:var(--link)}
+.bar2{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-height:44px;font-size:14px;margin-bottom:6px}
+.bar2 strong{font-weight:600;font-size:16px;margin-right:auto}.bar2 select{font:14px "IBM Plex Sans",sans-serif;height:36px}
+.bar2 button,.lnk{color:var(--link);padding:0;min-height:36px}
+.crumb{font-size:14px;margin-bottom:12px;overflow-wrap:anywhere}
+.pkh{display:grid;grid-template-columns:14px minmax(0,190px) minmax(0,1fr) auto;gap:4px 12px;align-items:center;flex:1}
+.pkh::before{content:"";width:7px;height:7px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(-45deg);transition:transform .15s}
+details[open]>summary .pkh::before{transform:rotate(45deg)}
+.pkh b{font:500 15px var(--mono);overflow-wrap:anywhere}
+.pkh>span:last-child{font:14px var(--mono);text-align:right}
+.pk>div{padding:0 0 22px 26px}.pk>div>.grp:first-of-type{margin-top:8px}
+.pk[open]>summary{position:sticky;top:60px;z-index:2;background:var(--bg)}
+.bar{display:flex;height:12px;gap:1px}.bar i{display:block;min-width:2px}
+@media(max-width:600px){.pkh{grid-template-columns:14px minmax(0,1fr) auto}.pkh .bar{grid-column:2/-1;grid-row:2}.pk>div{padding-left:0}}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 34px}
+.cards>div{border-top:1px solid var(--line);padding:9px 0}
+details{border-top:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;padding:9px 0;display:flex;gap:10px;align-items:baseline;min-height:44px}
+summary::-webkit-details-marker{display:none}summary:hover{background:var(--panel)}
+summary .n{font:500 14.5px/1.45 var(--mono);overflow-wrap:anywhere;flex:1}
+summary .w{font-size:14px;color:var(--dim)}
+.g{flex:0 0 20px;font:600 15px var(--mono);text-align:center}
+.src{font-size:14px;white-space:nowrap}h3 .src{font:14px "IBM Plex Sans",sans-serif;margin-left:12px}summary .src{padding:0 2px}
+.brk{font-size:13px;color:var(--del);white-space:nowrap}
+details>div{padding:2px 0 18px 30px}@media(max-width:600px){details>div{padding-left:0}}
+.grp{margin-top:26px}.grp>h3{font:600 15px var(--mono);padding-bottom:7px;overflow-wrap:anywhere}
+pre{margin:8px 0;background:var(--deep);border:1px solid var(--line);border-radius:6px;padding:12px 14px;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+pre a{color:var(--link)}.kw{color:#d99a8b}.st{color:#c9c08d}
+.old{border-left:3px solid var(--del)}.new{border-left:3px solid var(--add)}
+del{background:#f2806f38;text-decoration:none;border-radius:2px}ins{background:#a3c5853d;text-decoration:none;border-radius:2px}
+.mem{border-top:1px solid var(--line);padding:7px 0 7px 26px;position:relative;font:14px/1.5 var(--mono);overflow-wrap:anywhere}
+.mem>.g{position:absolute;left:0}.mem p{font:14px/1.5 "IBM Plex Sans",sans-serif;color:var(--dim)}
+.prose{max-width:72ch;color:var(--dim)}.prose p,.prose ul{margin:0 0 9px}.prose ul{padding-left:20px}
+.note{background:var(--panel);border-radius:6px;padding:11px 14px;margin:10px 0;max-width:80ch}
+.hist{display:grid;grid-template-columns:auto 1fr;gap:0 16px}.hist>*{border-top:1px solid var(--line);padding:8px 0}
+.act{display:flex;flex-wrap:wrap;gap:0 18px;align-items:center;font-size:14px}.act button,.more{color:var(--link);padding:0}
+.uses{columns:2 300px;font:14px/1.75 var(--mono);overflow-wrap:anywhere}.uses a{display:block}
+footer{border-top:1px solid var(--line);margin-top:44px;padding-top:14px}
+</style>
+<div class="wrap" id="body" ><aside id="side" aria-label="Filters">
+<div class="tiles" id="types">
+<button id="f-added" data-t="added" class="added"><b></b><span>Added</span></button><button id="f-changed" data-t="changed" class="changed"><b></b><span>Changed</span></button>
+<button id="f-removed" data-t="removed" class="removed"><b></b><span>Removed</span></button><button id="f-moved" data-t="moved" class="moved"><b></b><span>Moved</span></button>
+<button id="f-breaking" data-t="breaking" class="breaking wide"><b></b><span>Likely breaking</span></button><button id="f-docs" data-t="docs" class="docs"><b></b><span>Docs only</span></button>
+<button id="f-body" data-t="body" class="body"><b></b><span>Internals</span></button></div>
+<h2><label for="text">Filter this list</label></h2><input id="text" type="search" placeholder="Name, type or reason" autocomplete="off" spellcheck="false">
+<h2>Kind of symbol</h2><div id="kinds"></div>
+<h2>Also show</h2><button class="pill" id="un" aria-pressed="false">Unchanged symbols</button>
+</aside><main id="main"><p class="dim" id="prog">Reading the release list…</p></main></div>
+<script src="model.js"></script>
+<script>
+{
+// ---- data: site/data is written by split.mjs, and each view loads only the files it needs ----
+const{push,tail,parent,less,TOK,KW,parts,cls,count,pieces,readPiece,readVersions}=bloodModel;
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const files=new Map();
+window.bloodData=(k,d)=>files.get(k)?.ok(d);
+const load=k=>{let f=files.get(k);if(!f){f={};f.p=new Promise((ok,no)=>{f.ok=ok;const s=document.createElement('script');s.src=`data/${k}.js`;s.onload=()=>s.remove();s.onerror=()=>{files.delete(k);s.remove();no(new Error(`data/${k}.js did not load`))};document.head.append(s)});files.set(k,f)}return f.p};
+let core,tags=[],kinds=[],model;const P=new Map(),N=new Map(),S=new Map(),v=i=>tags[i];
+const at=(m,k,i)=>{const a=m.get(k);if(!a)return 0;let r=0;for(const[j,v]of a){if(j>i)break;r=v}return r};
+// N holds what is known of every name without loading it: package, kind and namespace, per release.
+const about=(n,i)=>{const r=N.get(n);let o=null;if(r)for(let j=1;j<r.length;){if(r[j]>i)break;if(r[j+1]<0){o=null;j+=2}else{o=j;j+=4}}return o&&{p:core.names[r[o+1]],k:kinds[r[o+2]],ns:n.split('.').slice(0,r[o+3]).join('.')}};
+const live=(n,i)=>{const r=N.get(n);let o=false;if(r)for(let j=1;j<r.length&&r[j]<=i;)if(r[j+1]<0){o=false;j+=2}else{o=true;j+=4}return o};
+// S holds the full history of the names loaded so far.
+const slot=(starts,n)=>{let a=0,b=starts.length-1;while(a<b){const m=a+b+1>>1;if(starts[m]<=n)a=m;else b=m-1}return a};
+const need=ns=>{const w=new Set;for(const n of ns)if(N.has(n)&&!S.has(n))w.add(slot(core.s,n));return Promise.all([...w].map(k=>load(`${core.build}/s${k}`).then(d=>{for(const n in d)if(!S.has(n))S.set(n,{...d[n],h:readVersions(d[n].h)})})))};
+const state=(n,i)=>{const r=S.get(n);let o=null;if(r)for(const[j,x]of r.h){if(j>i)break;o=typeof x==='object'?x:null}return o};
+
+// ---- signatures ----
+const pretty=s=>{const w=innerWidth<600?40:84;if(s.length<=w)return s;const p=parts(s);if(!p||!s.startsWith('fn'))return s;
+  const o=p.ps.length?p.head+'(\n'+p.ps.map(x=>'    '+x+',\n').join('')+')':p.head+'()';
+  return o+(p.cl.ret?' '+p.cl.ret:'')+Object.entries(p.cl).filter(([k])=>k!=='ret').map(([k,x])=>'\n    '+k+' '+x).join('')};
+
+// ---- diff of two releases, put together from the blocks that cover the range ----
+const cache=new Map();
+const diff=async(a,b)=>{const key=a+'-'+b;if(cache.has(key))return cache.get(key);
+  const spans=pieces(a,b),got=await Promise.all(spans.map(([x,y])=>load(`${core.build}/r${x}-${y}`)));
+  const all=new Map(),from=new Map(),to=new Map(),notes=new Map(),rules=[];
+  got.forEach((d,k)=>{rules.push(...d.rules);for(const n in d.notes)notes.set(n,d.notes[n]);
+    for(const[n,[o,s,bd]]of readPiece(d.e)){const w=all.get(n);all.set(n,w?[w[0],s,w[2]||bd]:[o,s,bd]);if(!w)from.set(n,spans[k][0]);to.set(n,spans[k][1])}});
+  const out=model.classify(a,b,all,rules);
+  // oi, si: the release each side's file and line are for, until the exact one is loaded.
+  for(const c of out.values()){c.oi=from.get(c.from||c.n);c.si=to.get(c.n)}
+  const pk=new Map();for(const c of out.values())push(pk,(c.s||c.o).p,c);
+  const pkgs=[];for(const n of P.keys()){const o=at(P,n,a),s=at(P,n,b);if(!o&&!s)continue;pkgs.push({n,o,s,st:!o?'added':!s?'removed':'',c:pk.get(n)||[]})}
+  pkgs.sort((x,y)=>x.n<y.n?-1:1);
+  const r={out,pkgs,rules,notes};if(cache.size>7)cache.delete(cache.keys().next().value);cache.set(key,r);return r};
+const GL={added:'+',removed:'−',private:'−',moved:'→',changed:'~',docs:'“',body:'·'},LB={added:'Added',removed:'Removed',moved:'Moved',changed:'Changed',docs:'Docs',body:'Implementation'};
+
+// ---- state ----
+// No type picked means every API change. Docs-only and internal changes show when asked for.
+let A=0,Z=0,view=['o'],D,last='',gone='';
+const API=['added','changed','removed','moved'],TYPES=[...API,'docs','body'],KINDS=['fn','struct','enum','trait','service','layer','impl','const','type','bundle'];
+const F={t:new Set,k:new Set,brk:0,un:0,text:''},open=new Map();let sort='most';
+const is=c=>c.s||c.o||c.m,kind=c=>is(c).k;
+const hay=c=>{if(!c.t&&!c.s)c.s=state(c.n,Z);if(!is(c).s)return c.n.toLowerCase();return c.h||(c.h=[c.n,c.from,c.why,is(c).s,...(is(c).m||[]).map(m=>m[1])].join(' ').toLowerCase())};
+const fits=(c,skip)=>{const t=cls(c.t);
+  if(skip!=='t'){if(!t){if(!F.un)return false}else if(F.t.size?!F.t.has(t):!API.includes(t))return false}
+  if(skip!=='k'&&F.k.size&&!F.k.has(kind(c)))return false;
+  if(skip!=='b'&&F.brk&&!c.brk)return false;
+  return!F.text||F.text.split(/\s+/).every(w=>hay(c).includes(w))};
+const filtered=()=>F.t.size||F.k.size||F.brk||F.un||F.text;
+let still=null,stillFor='';
+const unchanged=()=>{if(stillFor!==A+'-'+Z){still=[];stillFor=A+'-'+Z;for(const n of N.keys())if(!D.out.has(n)&&live(n,Z))still.push(plain(n))}return still};
+const pool=p=>{const l=F.un?[...D.out.values(),...unchanged()]:[...D.out.values()];return p?l.filter(c=>is(c).p===p):l};
+
+// Hash names are ASCII letters, digits and hyphens: "." is one hyphen and "_" two.
+const enc=n=>n.replace(/_/g,'--').replace(/\./g,'-'),picks=()=>[...F.t,...(F.brk?['breaking']:[]),...F.k,...(F.un?['unchanged']:[])];
+const rng=(a=A,z=Z)=>enc(v(a))+'-to-'+enc(v(z))+(picks().length?'-only-'+picks().join('-'):'');
+const hp=n=>`#${rng()}-p-${enc(n)}`,hs=n=>`#${rng()}-s-${enc(n)}`,here=(a=A,z=Z)=>rng(a,z)+(view[0]==='o'?'':`-${view[0]}-${enc(view[1])}`);
+const lookup=(m,e)=>{for(const n of m.keys())if(enc(n)===e)return n};
+const ONLY=[...TYPES,'breaking',...KINDS,'unchanged'].join('|');
+const route=()=>{const m=new RegExp(`^#(\\d+-\\d+-\\d+)-to-(\\d+-\\d+-\\d+)(?:-only((?:-(?:${ONLY}))+))?(?:-([ps])-(.+))?$`).exec(location.hash);A=tags.length-2;Z=tags.length-1;view=['o'];
+  F.t.clear();F.k.clear();F.brk=F.un=0;
+  gone='';if(m){const f=tags.findIndex(t=>enc(t)===m[1]),t=tags.findIndex(t=>enc(t)===m[2]);if(f>=0&&t>f){A=f;Z=t}else gone=[m[1],m[2]].map(x=>x.replace(/-/g,'.')).filter(x=>!tags.includes(x)).join(' and ');
+    for(const w of(m[3]||'').split('-'))if(TYPES.includes(w))F.t.add(w);else if(KINDS.includes(w))F.k.add(w);else if(w==='breaking')F.brk=1;else if(w==='unchanged')F.un=1;
+    const n=m[4]&&lookup(m[4]==='p'?P:N,m[5]);if(n)view=[m[4],n]}
+  const now=A+'-'+Z+view.join();$('hits').hidden=true;const jump=now!==last;if(last.split(',')[0]!==now.split(',')[0])open.clear();last=now;render(jump)};
+const go=h=>{location.hash==='#'+h?render():location.hash=h},swap=()=>{const h='#'+here();if(location.hash===h)render();else location.replace(h)};
+
+// ---- pieces ----
+const link=(n,t=n)=>`<a href="${hs(n)}">${esc(t)}</a>`;
+const paint=(s,ns,i,self)=>model.refs(s,ns,i,(w,r)=>r&&r!==self&&live(r,Z)?link(r,w):KW.has(w)?`<span class="kw">${w}</span>`:w[0]==='"'?`<span class="st">${esc(w)}</span>`:esc(w)).join('');
+const lcs=(x,y)=>{const n=x.length,m=y.length;if(n*m>4e5)return[x.map(t=>[t,1]),y.map(t=>[t,1])];const w=m+1,T=new Uint16Array((n+1)*w);
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)T[i*w+j]=x[i]===y[j]?T[(i+1)*w+j+1]+1:Math.max(T[(i+1)*w+j],T[i*w+j+1]);
+  const X=x.map(t=>[t,1]),Y=y.map(t=>[t,1]);let i=0,j=0;while(i<n&&j<m){if(x[i]===y[j]){X[i++][1]=0;Y[j++][1]=0}else if(T[(i+1)*w+j]>=T[i*w+j+1])i++;else j++}return[X,Y]};
+const marked=(l,tag)=>{let o='',on=0;for(const[t,c]of l){const k=c&&t.trim()?1:c&&on?1:0;if(k!==on){o+=k?`<${tag}>`:`</${tag}>`;on=k}o+=esc(t)}return o+(on?`</${tag}>`:'')};
+const two=(a,b)=>{const[x,y]=lcs(pretty(a).match(TOK)||[],pretty(b).match(TOK)||[]);return`<pre class="old">${marked(x,'del')}</pre><pre class="new">${marked(y,'ins')}</pre>`};
+const inline=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\[\[([\w.]+)\]\]/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+const prose=d=>{if(!d)return'';let o='',p=[],l=0,code=0;const fl=()=>{if(p.length)o+=`<p>${inline(p.join(' '))}</p>`;p=[]};
+  for(const x of d.split('\n')){if(x.startsWith('```')){fl();o+=code?'</pre>':'<pre>';code^=1;continue}if(code){o+=esc(x)+'\n';continue}
+    const b=/^\s*- (.*)/.exec(x);if(b){fl();if(!l){o+='<ul>';l=1}else o+='</li>';o+=`<li>${inline(b[1])}`}else if(!x.trim()){fl();if(l){o+='</li></ul>';l=0}}else if(l)o+=' '+inline(x.trim());else p.push(x)}
+  fl();return`<div class="prose">${o}${l?'</li></ul>':''}${code?'</pre>':''}</div>`};
+// Every release records where its declarations are, so a link holds the exact line at that commit.
+const where=(n,i)=>{let f='',l=0;const r=S.get(n);if(!r)return null;
+  const all=[...r.h.filter(x=>x[1]&&x[1]!==1).map(([j,s])=>[j,s.f,s.l]),...(r.b||[]),...(r.l||[]).map(([j,x])=>Array.isArray(x)?[j,x[0],x[1]]:[j,null,x])].sort((x,y)=>x[0]-y[0]);
+  for(const[j,x,y]of all){if(j>i)break;f=x||f;l=y}return l?{f,l}:null};
+const BLOOD='https://github.com/anomalyco/blood',REL=i=>`${BLOOD}/releases/tag/v${v(i)}`,lastLive=n=>{for(let i=tags.length-1;i>=0;i--)if(live(n,i))return i;return 0};
+const srcLink=(url,i,tip,later='')=>`<a class="src" target="_blank" rel="noopener"${url?` href="${esc(url)}" title="${esc(tip)} in ${v(i)}, commit ${core.commits[i].slice(0,7)}"`:''}${later}>Source</a>`;
+// What the list already knows gives a link at once. Where that is for another release in the range,
+// or nothing is known yet, `exact` fills in the line for the release on screen.
+const gh=(n,i,c)=>{const w=where(n,i),to=(j,x)=>`${BLOOD}/blob/${core.commits[j]}/${x.f}#L${x.l}`;if(w)return srcLink(to(i,w),i,`${w.f}:${w.l}`);
+  const x=c&&(c.s&&c.si!==undefined?c.s:c.o),j=x&&(x===c.s?c.si:c.oi),later=` data-n="${esc(x&&x!==c.s&&c.from||n)}" data-i="${i}"`;return x&&j!==undefined?srcLink(to(j,x),j,`${x.f}:${x.l}`,j===i?'':later):srcLink('',i,'',later)};
+const exact=async box=>{const l=[...box.querySelectorAll('.src[data-n]')];if(!l.length)return;try{await need(l.map(a=>a.dataset.n))}catch{return}
+  for(const a of l)if(a.isConnected&&S.has(a.dataset.n))a.outerHTML=gh(a.dataset.n,+a.dataset.i)};
+const dir=p=>{const i=p.s?Z:A,m=p.s||p.o;return srcLink(`${BLOOD}/tree/${core.commits[i]}/${m.path}`,i,m.path)};
+const members=(o,s,ns,i)=>{const om=new Map(((o||{}).m||[]).map(x=>[x[0],x])),nm=new Map(((s||{}).m||[]).map(x=>[x[0],x]));let h='';
+  for(const[k,x]of nm){const y=om.get(k),t=!o?'':!y?'added':model.canon(y[1],ns,A)!==model.canon(x[1],ns,i)?'changed':'';
+    h+=`<div class="mem">${t?`<span class="g ${t}">${GL[t]}</span>`:''}${t==='changed'?`<div><del>${esc(y[1])}</del></div>`:''}${paint(x[1],ns,i)}${x[2]?`<p>${inline(x[2])}</p>`:''}</div>`}
+  if(s)for(const[k,x]of om)if(!nm.has(k))h+=`<div class="mem"><span class="g removed">−</span><del>${esc(x[1])}</del></div>`;
+  if((s||o||{}).x)h+='<div class="mem dim">private fields hidden</div>';return h};
+const notes=(...ns)=>{const l=new Map();for(const n of ns)for(const x of(n&&(S.get(n)?.n||D.notes.get(n)))||[])l.set(x[0]+'-'+x[2],x);
+  return[...l.values()].sort((a,b)=>a[0]-b[0]||a[2]-b[2]).map(([i,x])=>`<p class="note"><b>Blood ${v(i)} upgrade note.</b> ${x.kind==='Rename'?`<code>${esc(x.from)}</code> was renamed to ${link(x.to)}.`:inline(x.to)}</p>`).join('')};
+// Documentation of wide ranges, and everything about unchanged symbols, is loaded when it is opened.
+const whole=async c=>{if(c.t&&!(c.s||{}).z&&!(c.o||{}).z)return c;await need([c.n,c.from].filter(Boolean));const at=(x,n,i)=>x&&{...state(n,i),...where(n,i)};
+  if(!c.t)c.s=state(c.n,Z);else{c.o=at(c.o,c.from||c.n,A);c.s=at(c.s,c.n,Z);if(c.o)c.oi=A;if(c.s)c.si=Z}return c};
+const detail=c=>{const s=c.s||c.o,i=c.s?Z:A;let h='';
+  if(c.o&&c.s&&c.o.s!==c.s.s)h+=two(c.o.s,c.s.s);else h+=`<pre>${s.a?`<span class="dim">${esc(s.a)}</span>\n`:''}${paint(pretty(s.s),s.ns,i,c.n)}</pre>`;
+  if(c.o&&c.s&&(c.o.a||'')!==(c.s.a||''))h+=two(c.o.a||'(no attributes)',c.s.a||'(no attributes)');
+  h+=members(c.o&&c.s?c.o:null,s,s.ns,i)+notes(c.n,c.from);
+  if(c.t==='docs'&&(c.o.d||'')!==(c.s.d||''))h+=two(c.o.d||'(none)',c.s.d||'(none)');else if(s.d)h+=prose(s.d);
+  const own=s.k==='impl'?null:c.n;
+  return h+`<p class="act">${own?`<a href="${hs(own)}">Open symbol</a>`:''}${gh(c.n,i,c)}${c.o&&c.s?`<a href="https://github.com/anomalyco/blood/compare/v${v(A)}...v${v(Z)}">Compare releases</a>`:''}</p>`};
+let seq=0;const lazy=new Map();
+const row=(c,name)=>{const id='d'+seq++;lazy.set(id,()=>whole(c).then(detail));return`<details id="${id}" data-k="${esc(c.n)}"><summary><span class="g ${c.t}" title="${esc(c.t)}">${GL[c.t]||' '}</span><span class="n">${esc(name)} ${c.why?`<span class="w">${esc(c.why)}${c.likely?' (inferred)':''}</span>`:''}</span>${c.brk&&c.t==='changed'?'<span class="brk">likely breaking</span>':''}${gh(c.n,c.t&&!c.s?A:Z,c)}</summary><div></div></details>`};
+const plain=n=>({n,t:'',m:about(n,Z),why:''});
+const nums=k=>[['added','+'],['removed','−'],['moved','→'],['changed','~']].filter(([t])=>k[t]).map(([t,g])=>`<span class="${t}">${g}${k[t]}</span>`).join(' ')||'<span class="dim">–</span>';
+const VAR={added:'--add',removed:'--del',moved:'--mov',changed:'--chg',docs:'--doc',body:'--doc'};
+
+// Group under the type a name belongs to, or its namespace for free functions and constants.
+const groups=(l,name)=>{const g=new Map();for(const c of l){const s=is(c),n=c.n;let k;
+  if(s.k==='impl')k=model.find((/ for (?:view |dyn )*([\w.]+)/.exec(n)||[])[1]||'',s.ns,Z)||s.ns;
+  else{const rest=n.startsWith(s.ns+'.')?n.slice(s.ns.length+1):n;const h=rest.split('.')[0],ty=s.ns+'.'+h;k=rest.includes('.')||!['fn','const'].includes(s.k)?(n.startsWith(s.ns+'.')?ty:parent(n)):s.ns}
+  push(g,k,c)}return[...g].sort((x,y)=>x[0]<y[0]?-1:1)};
+const grouped=l=>groups(l).map(([k,cs])=>`<div class="grp"><h3>${live(k,Z)?link(k)+(cs.some(c=>c.n===k)?'':gh(k,Z)):esc(k)}</h3>${cs.map(c=>{const s=is(c);return row(c,s.k==='impl'?c.n.replace(/^[\w.]+\.impl /,'impl '):c.n===k?`${s.k} ${tail(k)}`:c.n.slice(k.length+1))}).join('')}</div>`).join('');
+
+// ---- pages ----
+const FEW=400;
+// Long lists open one type at a time.
+const rows=l=>l.length<=FEW?grouped(l):groups(l).map(([k,cs])=>{const id='d'+seq++;lazy.set(id,()=>grouped(cs));return`<details id="${id}" data-k="g:${esc(k)}"><summary><span class="n">${esc(k)} <span class="w">${cs.length}</span></span></summary><div></div></details>`}).join('');
+const bars=(k,mx)=>`<span class="bar">${TYPES.filter(t=>k[t]).map(t=>`<i style="width:${k[t]/mx*100}%;background:var(${VAR[t]})"></i>`).join('')}</span>`;
+const tally=l=>{const k=count(l.filter(c=>c.t));let h=nums(k);const x=k.docs+k.body;if(x)h=(h.includes('class="dim"')?'':h+' ')+`<span class="dim">${x} other</span>`;return h};
+const overview=()=>{const l=pool().filter(c=>fits(c)),by=new Map();for(const c of l)push(by,is(c).p,c);
+  const ps=D.pkgs.filter(p=>by.has(p.n)).map(p=>{const x=by.get(p.n).sort((a,b)=>a.n<b.n?-1:1);return{...p,l:x,k:count(x.filter(c=>c.t)),b:x.filter(c=>c.brk).length,z:x.filter(c=>c.t).length||x.length}});
+  ps.sort((x,y)=>sort==='name'?0:sort==='breaking'?y.b-x.b||y.z-x.z:y.z-x.z);const mx=Math.max(1,...ps.map(p=>p.z)),auto=l.length<=30||F.text&&l.length<=80;
+  const st=t=>D.pkgs.filter(p=>p.st===t).map(p=>`<a class="m" href="${hp(p.n)}">${esc(p.n)}</a>`).join(', ');
+  const meta=D.pkgs.filter(p=>p.o&&p.s&&p.o!==p.s).map(p=>{const b=[];for(const[k,t]of[['caps','capability'],['deps','dependency']]){const x=new Set(p.o[k]||[]),y=new Set(p.s[k]||[]);
+      if(k==='caps'&&!p.o.caps!==!p.s.caps)b.push(p.s.caps?`capabilities now limited to ${p.s.caps.join(', ')||'none'}`:'capabilities no longer limited');else{const a=less(y,x),d=less(x,y);if(a.length)b.push(`<span class="added">+</span> ${t} ${a.map(esc).join(', ')}`);if(d.length)b.push(`<span class="removed">−</span> ${t} ${d.map(esc).join(', ')}`)}}
+    if(!p.o.ffi&&p.s.ffi)b.push('now links native code');if(p.o.ffi&&!p.s.ffi)b.push('no longer links native code');return b.length?`<div><a class="m" href="${hp(p.n)}">${esc(p.n)}</a><br><span class="sm">${b.join('<br>')}</span></div>`:''}).join('');
+  const hit=new Set([...D.out.values()].flatMap(c=>[c.n,c.from]));let loose='';for(const[i,r]of D.rules)if(r.kind==='Note'&&!hit.has(r.from))loose+=`<div><code>${esc(r.from)}</code> <span class="dim sm">${v(i)}</span><br><span class="sm">${inline(r.to)}</span></div>`;
+  const plainView=!filtered();
+  return`${plainView&&st('added')?`<p><b class="added">New packages</b> ${st('added')}</p>`:''}${plainView&&st('removed')?`<p style="margin:6px 0"><b class="removed">Removed packages</b> ${st('removed')}</p>`:''}
+  ${head(l,ps.length)}
+  ${ps.map(p=>{const id='d'+seq++;lazy.set(id,()=>`<p class="act"><a href="${hp(p.n)}">Package page</a></p>${rows(p.l)}`);
+    return`<details class="pk" id="${id}" data-k="p:${esc(p.n)}"${(open.has('p:'+p.n)?open.get('p:'+p.n):auto)?' data-o':''}><summary><span class="pkh"><b>${esc(p.n)}${p.st?` <span class="sm ${p.st}">${p.st==='added'?'new':'removed'}</span>`:''}</b>${bars(p.k,mx)}<span>${tally(p.l)}</span></span>${dir(p)}</summary><div></div></details>`}).join('')||nothing()}
+  ${plainView&&meta?`<h2>Package manifests</h2><div class="cards">${meta}</div>`:''}${plainView&&loose?`<h2>Upgrade notes on unchanged signatures</h2><div class="cards">${loose}</div>`:''}`};
+const nothing=()=>`<p class="dim" style="padding:14px 0">${filtered()?'Nothing matches these filters. <button class="lnk" data-x="clear">Clear filters</button>':'The public API did not change.'}</p>`;
+const head=(l,n)=>`<div class="bar2"><strong>${l.length.toLocaleString('en')} ${F.un?'symbol':'change'}${l.length===1?'':'s'}${n>1?` in ${n} packages`:''}</strong>${filtered()?'<button data-x="clear" id="x-clear">Clear filters</button>':''}${n>1?`<button data-x="all" id="x-all">Expand all</button><label class="dim">Sort <select id="sort" aria-label="Sort packages">${[['most','most changes'],['breaking','most breaking'],['name','name']].map(([k,t])=>`<option value="${k}"${k===sort?' selected':''}>${t}</option>`).join('')}</select></label>`:''}<button data-copy="list" id="copy">Copy as Markdown</button><button data-copy="link" id="x-link">Copy link</button></div>`;
+const pkgPage=n=>{const p=D.pkgs.find(p=>p.n===n);if(!p)return`<p>${esc(n)} is not in ${v(A)} or ${v(Z)}.</p>`;const m=p.s||p.o,l=pool(n).filter(c=>fits(c)).sort((a,b)=>a.n<b.n?-1:1);
+  const dep=(m.deps||[]).map(d=>`<a class="m" href="${hp(d)}">${esc(d)}</a>`).join(', '),rd=D.pkgs.filter(q=>q.s&&(q.s.deps||[]).includes(n)).map(q=>`<a class="m" href="${hp(q.n)}">${esc(q.n)}</a>`).join(', ');
+  return`<p class="crumb"><a href="#${rng()}">All packages</a> / ${esc(n)}</p><h2 style="margin-top:0;font-size:28px" class="m">${esc(n)} ${p.st?`<span class="${p.st}" style="font-size:16px">${p.st==='added'?'new package':'removed'}</span>`:''}</h2>
+  ${m.doc?`<details data-k="doc:${esc(n)}" id="d${seq++}"><summary><span class="dim">About this package</span></summary><div>${prose(m.doc)}</div></details>`:''}
+  <p class="sm dim" style="margin:8px 0">${m.caps?`Capabilities: ${m.caps.map(esc).join(', ')||'none'}`:'Capabilities: not limited'}${dep?`. Depends on ${dep}`:''}${rd?`. Used by ${rd}`:''}.</p><p class="act">${dir(p)}</p>
+  ${head(l,1)}${rows(l)||nothing()}`};
+const symPage=n=>{const rec=S.get(n),h=rec.h,s=state(n,Z)||state(n,A);let last=s;if(!last)for(const[,x]of h)if(x&&x!==1)last=x;const i=live(n,Z)?Z:A,c=D.out.get(n)||[...D.out.values()].find(c=>c.from===n),ps=n.split('.');
+  let path='';for(let k=1;k<ps.length;k++){const q=ps.slice(0,k).join('.');if(live(q,Z))path+=' / '+link(q,ps[k-1])}
+  const kids=[],im=[];const seen=k=>{const x=D.out.get(k);return x||plain(k)};
+  for(const k of N.keys()){if(k.startsWith(n+'.')&&!k.slice(n.length+1).includes('.')&&(live(k,Z)||D.out.has(k)))kids.push(k);else if(k.includes('.impl ')&&live(k,Z)&&k.includes(tail(n))){const m=/^(.*?)\.impl (.*) for (.*)$/.exec(k);if(m&&[m[2],m[3]].some(x=>model.find((/^(?:view |dyn )*([\w.]+)/.exec(x)||[])[1]||'',m[1],Z)===n))im.push(k)}}
+  kids.sort();im.sort();
+  let hist='';for(let j=0,o=null;j<tags.length;j++){const e=h.find(x=>x[0]===j),bd=(rec.b||[]).some(x=>x[0]===j);let t='',w='';if(e){const x=e[1];if(!x){t='removed';w='Removed'}else if(x===1){t='removed';w='No longer exported'}else if(!o){t=j?'added':'';w=j?'Added':'Already in the oldest release kept here'}else{const q=model.explain(o,x,j-1,j);t=q.why?'changed':'docs';w=q.why?q.why[0].toUpperCase()+q.why.slice(1):'Documentation or spelling'}o=x&&x!==1?x:null}else if(bd){t='body';w='Implementation'}
+    if(w)hist=`<a class="m" href="${REL(j)}">${v(j)}</a><span><span class="${t}">${esc(w)}</span>${j?` <a class="sm" href="#${rng(j-1,j)}-s-${enc(n)}">see diff</a>`:''}</span>`+hist}
+  const away=live(n,Z)?'':c&&c.t==='moved'?`<p class="note">Moved to ${link(c.n)} by ${v(Z)}${c.likely?' (inferred from an identical signature)':''}.</p>`:`<p class="note">Not public in ${v(Z)}.</p>`;
+  const x=state(n,Z)||last;
+  return`<p class="crumb"><a href="#${rng()}">All packages</a> / <a href="${hp(last.p)}">${esc(last.p)}</a>${path}</p>
+  <h2 class="m" style="margin-top:0;font-size:clamp(20px,3.4vw,28px);overflow-wrap:anywhere">${esc(tail(n))} <span class="dim" style="font-size:16px">${last.k}</span></h2>${away}
+  ${c&&c.t!=='added'&&c.t!=='body'&&c.s&&c.o?`<p class="${c.t}">${esc(c.why)}${c.brk?' <span class="brk">likely breaking</span>':''}</p>${c.o.s!==c.s.s?two(c.o.s,c.s.s):''}${(c.o.a||'')!==(c.s.a||'')?two(c.o.a||'(no attributes)',c.s.a||'(no attributes)'):''}`:c&&c.t==='added'?`<p class="added">New since ${v(A)}</p>`:''}
+  <pre>${x.a?`<span class="dim">${esc(x.a)}</span>\n`:''}${paint(pretty(x.s),x.ns,i,n)}${(x.v||[]).map(y=>'\n<span class="dim">// on another target</span>\n'+paint(pretty(y),x.ns,i,n)).join('')}</pre>
+  ${notes(n,c&&c.from)}${prose(x.d)}<p class="act">${gh(n,live(n,Z)?Z:live(n,A)?A:lastLive(n))}<button data-copy="name" data-n="${esc(n)}">Copy name</button></p>
+  ${x.m||x.x?`<h2>${{struct:'Fields',enum:'Variants'}[x.k]||'Operations'}</h2>${members(c&&c.o&&c.s&&c.t==='changed'?c.o:null,x,x.ns,i)}`:''}
+  ${kids.length?`<h2>Under ${esc(tail(n))}</h2>${kids.map(k=>row(seen(k),k.slice(n.length+1))).join('')}`:''}
+  ${im.length?`<h2>Implementations</h2>${im.map(k=>row(seen(k),k.replace(/^[\w.]+\.impl /,''))).join('')}`:''}
+  <h2>Used by</h2><div id="uses" class="dim">Looking through every signature…</div>
+  <h2>History</h2><div class="hist">${hist}</div>`};
+let users=null;
+const usesHtml=full=>{const l=users,q=full?l:l.slice(0,60);return l.length?`<div class="uses">${q.map(k=>link(k)).join('')}</div>${q.length<l.length?`<button class="more" id="more">Show all ${l.length}</button>`:''}`:'No other public signature mentions it.'};
+const showUses=async n=>{const now=turn;try{const d=core.u.length?(await load(`${core.build}/u${slot(core.u,n)}`))[n]||[]:[];if(now!==turn||!$('uses'))return;users=[...new Set(d.filter(([,a,b])=>a<=Z&&(b===undefined||b>Z)).map(x=>x[0]))].sort();$('uses').innerHTML=usesHtml()}catch(e){if(now===turn&&$('uses'))$('uses').innerHTML=sorry(e)}};
+
+const markdown=l=>{const by=new Map();for(const c of l)if(c.t)push(by,is(c).p,c);let o=`## Blood ${v(A)} → ${v(Z)}\n\n${REL(Z)}\n`;for(const[p,cs]of[...by].sort((x,y)=>x[0]<y[0]?-1:1)){o+=`\n### ${p}\n`;for(const c of cs)o+=`- ${LB[cls(c.t)]}${c.brk&&c.t==='changed'?' (likely breaking)':''}: \`${c.n}\`${c.why?` – ${c.why}`:''}\n`}return o};
+const day=i=>new Date(core.dates[i]).toLocaleDateString('en',{month:'short',day:'numeric',timeZone:'UTC'});
+const strip=()=>{$('strip').innerHTML=tags.map((t,i)=>{const k=core.counts[i],h=x=>x?Math.max(2,Math.sqrt(x/strip.max)*54):0;
+    return`<button data-r="${i}" id="r${i}" ${i?'':'disabled '}class="${i>A&&i<=Z?'in':''}" aria-pressed="${i>A&&i<=Z}" aria-label="${t}${k?`: ${k.added} added, ${k.removed} removed, ${k.changed} changed, ${k.moved} moved`:', oldest release kept'}"><i>${k?`<u style="height:${h(k.changed)*.5}px;background:var(--chg)"></u><u style="height:${h(k.added)*.5}px;background:var(--add)"></u>`:''}</i><i>${k?`<u style="height:${h(k.removed)*.78}px;background:var(--del)"></u><u style="height:${h(k.moved)*.78}px;background:var(--mov)"></u>`:''}</i><span>${t.replace(/^0\.0\./,'.')}</span><small>${day(i)}</small></button>`}).join('')};
+const relRow=i=>`<p><span class="m">${v(i)}</span><span class="dim">${day(i)}</span><a href="${REL(i)}">Release</a><a href="https://github.com/anomalyco/blood/blob/dev/releases/v${v(i)}.md">Changelog</a><a href="https://github.com/anomalyco/blood/releases/download/v${v(i)}/UPGRADE.md">Upgrade guide</a>${Z-A>1?`<a href="#${rng(i-1,i)}">Only this one</a>`:`<a href="https://github.com/anomalyco/blood/compare/v${v(i-1)}...v${v(i)}">All code changes</a>`}</p>`;
+
+const facets=()=>{const l=pool(view[0]==='p'?view[1]:null),k=count(l.filter(c=>c.t&&fits(c,'t'))),b=l.filter(c=>c.brk&&fits(c,'b')).length;
+  for(const x of document.querySelectorAll('#types button')){const t=x.dataset.t,n=t==='breaking'?b:k[t];x.querySelector('b').textContent=n.toLocaleString('en');x.setAttribute('aria-pressed',!!(t==='breaking'?F.brk:F.t.has(t)));x.classList.toggle('zero',!n)}
+  const kc={};for(const c of l)if(fits(c,'k'))kc[kind(c)]=(kc[kind(c)]||0)+1;
+  $('kinds').innerHTML=KINDS.filter(x=>kc[x]||F.k.has(x)).map(x=>`<button id="k-${x}" data-kind="${x}" aria-pressed="${F.k.has(x)}">${x} ${kc[x]||0}</button>`).join('')||'<span class="dim sm">None in this list</span>';
+  $('un').setAttribute('aria-pressed',!!F.un)};
+const footer=()=>{const me=/^([\w-]+)\.github\.io$/.exec(location.hostname),r=me&&location.pathname.split('/')[1];return`<footer class="sm dim"><p>Covers the public API of <code>std</code> and every first-party package, read with the Blood compiler’s own parser, for the ${tags.length} newest releases. Code that <code>@derive</code> generates is shown as the derive, not as separate functions. “Likely breaking” is judged from signatures alone, so behaviour changes are not flagged.</p><p style="margin-top:8px">Unofficial. Signatures and documentation come from <a href="https://github.com/anomalyco/blood">Blood</a>, © 2026 Anomaly, <a href="https://github.com/anomalyco/blood/blob/dev/LICENSE">MIT licence</a>.${r?` <a href="https://github.com/${me[1]}/${esc(r)}">How this page is made</a>.`:''}</p></footer>`};
+const paintList=()=>{const f=document.activeElement?.id;seq=0;lazy.clear();facets();
+  const box=$('main');box.innerHTML=(view[0]==='p'?pkgPage(view[1]):view[0]==='s'?symPage(view[1]):overview())+footer();
+  for(const d of $('main').querySelectorAll('details'))if('o'in d.dataset||open.get(d.dataset.k))fill(d);
+  if(f&&document.activeElement===document.body)$(f)?.focus({preventScroll:true});
+  exact(box);deep()};
+// A filter by text reads unchanged signatures too, so those are loaded the first time it is used.
+let deeper=false;const deep=async()=>{if(!F.un||!F.text||deeper||view[0]==='s')return;const l=pool(view[0]==='p'?view[1]:null).filter(c=>!c.t&&!S.has(c.n)).map(c=>c.n);if(!l.length)return;
+  deeper=true;const b=document.querySelector('.bar2 strong');if(b)b.textContent+=', searching signatures…';try{await need(l)}catch{}deeper=false;paintList()};
+const sorry=e=>`<p class="note">${esc(e.message)}.${/did not load/.test(e.message)?' The page may have been updated since you opened it.':''} <button class="lnk" data-x="reload">Reload</button></p>`;
+let turn=0;
+const render=async jump=>{const now=++turn,wait=setTimeout(()=>$('body').classList.add('busy'),150);
+  try{const got=await Promise.all([diff(A,Z),view[0]==='s'&&need([view[1]])]);if(now!==turn)return;D=got[0];show();if(jump)scrollTo(0,0)}
+  catch(e){if(now===turn)$('main').innerHTML=sorry(e)}finally{clearTimeout(wait);if(now===turn)$('body').classList.remove('busy')}};
+const show=()=>{strip();const n=[...D.out.values()].filter(c=>c.brk).length,k=count(D.out.values()),one=Z-A===1;
+  $('title').textContent=(one?`Blood ${v(Z)}`:`Blood ${v(A)} to ${v(Z)}`)+(n?` has ${n.toLocaleString('en')} likely breaking change${n>1?'s':''}`:D.out.size?' is unlikely to break anything':' leaves the public API as it was');
+  document.title=`${one?v(Z):v(A)+' to '+v(Z)} – Blood API changes`;
+  $('hint').textContent=(gone?`This page no longer has ${gone}, so here is the newest release. `:'')+(matchMedia('(pointer:coarse)').matches?'Tap a release to see what it changed. Use the menus to compare further apart.':'Click a release to see what it changed, or drag across several.');
+  $('made').innerHTML=`Generated <time datetime="${esc(core.generated)}">${new Date(core.generated).toLocaleString('en',{dateStyle:'medium',timeStyle:'short'})}</time>.`;
+  $('a').innerHTML=tags.map((t,i)=>i<tags.length-1?`<option value="${i}"${i===A?' selected':''}>${t}</option>`:'').join('');
+  $('z').innerHTML=tags.map((t,i)=>i?`<option value="${i}"${i===Z?' selected':''}>${t}</option>`:'').join('');
+  $('prev').disabled=Z===1;$('next').disabled=Z===tags.length-1;
+  const all=[];for(let i=Z;i>A;i--)all.push(relRow(i));
+  $('rel').innerHTML=one?`<div class="rels">${all[0]}</div>`:`<details><summary>Release notes for these ${all.length} releases</summary><div class="rels">${all.join('')}</div></details>`;
+  $('body').classList.toggle('solo',view[0]==='s');paintList();
+  if(view[0]==='s')showUses(view[1])};
+
+const boot=async()=>{try{core=await load('core');tags=core.tags;for(const n in core.packages)P.set(n,core.packages[n]);
+    load(`${core.build}/r${tags.length-2}-${tags.length-1}`).catch(()=>{});
+    const d=await load(`${core.build}/names`);kinds=d.kinds;for(const r of d.names)N.set(r[0],r);
+    model=bloodModel(live,new Map(core.prelude));strip.max=Math.max(1,...core.counts.flatMap(k=>k?[k.added,k.removed,k.changed,k.moved]:[]));
+    addEventListener('hashchange',route);route();$('strip').scrollLeft=99999}
+  catch(e){$('title').textContent='Could not load the releases';$('main').innerHTML=sorry(e)}};
+
+// ---- events ----
+const fill=d=>{d.open=true;if(!lazy.has(d.id))return;const box=d.querySelector(':scope>div'),h=lazy.get(d.id)();lazy.delete(d.id);
+  const put=h=>{box.innerHTML=h;for(const x of box.querySelectorAll('details'))if(open.get(x.dataset.k))fill(x);exact(box)};
+  if(typeof h==='string')return put(h);const slow=setTimeout(()=>box.innerHTML='<p class="dim">Loading…</p>',120);h.then(h=>{clearTimeout(slow);put(h)},e=>{clearTimeout(slow);box.innerHTML=sorry(e)})};
+document.addEventListener('click',e=>{const s=e.target.closest('summary');if(!s||e.target.closest('a'))return;const d=s.parentElement;if(!d.dataset.k)return;e.preventDefault();if(d.open){d.open=false;open.set(d.dataset.k,false)}else{fill(d);for(let x=d;x;x=x.parentElement.closest('details'))open.set(x.dataset.k,true)}});
+document.addEventListener('click',e=>{const b=e.target.closest('button,a');if(!e.target.closest('.find'))$('hits').hidden=true;if(!b)return;const d=b.dataset;
+  if(b.id==='home'){e.preventDefault();clear();$('text').value='';go(enc(v(tags.length-2))+'-to-'+enc(v(tags.length-1)))}
+  else if(b.id==='prev')go(here(...(Z-A===1?[A-1,Z-1]:[A,Z-1])));
+  else if(b.id==='next')go(here(...(Z-A===1?[A+1,Z+1]:[A,Z+1])));
+  else if(d.t){if(d.t==='breaking')F.brk=F.brk?0:1;else F.t.has(d.t)?F.t.delete(d.t):F.t.add(d.t);swap()}
+  else if(d.kind){F.k.has(d.kind)?F.k.delete(d.kind):F.k.add(d.kind);swap()}
+  else if(b.id==='un'){F.un=F.un?0:1;swap()}
+  else if(d.x==='clear'){clear();$('text').value='';swap()}
+  else if(d.x==='all'){const l=[...document.querySelectorAll('.pk')],shut=l.every(x=>x.open);for(const x of l){if(shut)x.open=false;else fill(x);open.set(x.dataset.k,!shut)}b.textContent=shut?'Expand all':'Collapse all'}
+  else if(d.x==='reload')location.reload();
+  else if(b.id==='more')$('uses').innerHTML=usesHtml(1);
+  else if(d.copy){const t=d.copy==='name'?d.n:d.copy==='link'?location.href.split('#')[0]+'#'+here():markdown(pool(view[0]==='p'?view[1]:null).filter(c=>fits(c)).sort((x,y)=>x.n<y.n?-1:1)),o=b.textContent;navigator.clipboard.writeText(t).then(()=>b.textContent='Copied',()=>b.textContent='Copy was blocked').then(()=>setTimeout(()=>b.textContent=o,1500))}});
+const clear=()=>{F.t.clear();F.k.clear();F.brk=F.un=0;F.text=''};
+document.addEventListener('change',e=>{const x=+e.target.value;if(e.target.id==='a')go(here(x,Math.max(x+1,Z)));else if(e.target.id==='z')go(here(Math.min(A,x-1),x));else if(e.target.id==='sort'){sort=e.target.value;paintList()}});
+// A press on one release shows what it changed. A mouse can drag across several; Shift extends.
+let from=null;const over=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest?.('#strip button:not(:disabled)');
+$('strip').addEventListener('pointerdown',e=>{const b=over(e);if(b&&e.pointerType!=='touch'&&!e.button)from=+b.dataset.r});
+addEventListener('pointermove',e=>{if(from===null)return;const b=over(e);if(!b)return;const i=+b.dataset.r,a=Math.min(from,i),z=Math.max(from,i);document.querySelectorAll('#strip button').forEach((x,j)=>x.classList.toggle('in',j>=a&&j<=z))});
+addEventListener('pointerup',e=>{if(from===null)return;const b=over(e),f=from;from=null;if(!b){strip();return}const i=+b.dataset.r;if(i!==f){drag=1;go(here(Math.min(f,i)-1,Math.max(f,i)));setTimeout(()=>drag=0)}});
+let drag=0;$('strip').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled||drag)return;const i=+b.dataset.r;go(e.shiftKey?here(Math.min(A,i-1),Math.max(Z,i)):here(i-1,i))});
+let wait;$('text').addEventListener('input',()=>{clearTimeout(wait);wait=setTimeout(()=>{F.text=$('text').value.trim().toLowerCase();paintList()},90)});
+let sel=0;
+const search=()=>{const q=$('q').value.trim().toLowerCase(),box=$('hits');if(!q||!model){box.hidden=true;return}const r=[];
+  for(const n of N.keys()){if(n.includes(' '))continue;const l=n.toLowerCase(),t=tail(l);let s=l===q?0:t===q?1:t.startsWith(q)?2:l.startsWith(q)?3:l.endsWith('.'+q)?1:l.includes('.'+q)?3:l.includes(q)?4:-1;if(s<0){let i=0;for(const c of l)if(c===q[i])i++;if(i===q.length&&q.length>2)s=8}if(s>=0)r.push([s+(live(n,Z)?0:3)+l.length/200,n])}
+  r.sort((x,y)=>x[0]-y[0]);sel=0;box.innerHTML=r.slice(0,40).map(([,n],i)=>{const c=D&&D.out.get(n),s=about(n,Z);return`<a href="${hs(n)}" role="option" aria-selected="${!i}">${c?`<span class="${c.t}">${GL[c.t]}</span> `:''}${esc(n)} <span class="dim">${s?s.k:'not in '+v(Z)}</span></a>`}).join('')||`<p class="dim">No public symbol matches “${esc(q)}”.</p>`;box.hidden=false};
+let timer;$('q').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(search,70)});$('q').addEventListener('focus',search);
+$('q').addEventListener('keydown',e=>{const l=[...$('hits').querySelectorAll('a')];if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sel=(sel+(e.key==='ArrowDown'?1:-1)+l.length)%(l.length||1);l.forEach((a,i)=>a.setAttribute('aria-selected',i===sel));l[sel]?.scrollIntoView({block:'nearest'})}else if(e.key==='Enter'&&l[sel]){l[sel].click();e.target.blur()}else if(e.key==='Escape')$('hits').hidden=true});
+$('hits').addEventListener('click',()=>{$('hits').hidden=true});
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(document.activeElement.tagName)||e.metaKey||e.ctrlKey||e.altKey||!model)return;if(e.key==='/'){e.preventDefault();$('q').focus()}else if(e.key==='f'){e.preventDefault();$('text').focus()}else if(e.key==='ArrowLeft'&&!$('prev').disabled)$('prev').click();else if(e.key==='ArrowRight'&&!$('next').disabled)$('next').click()});
+boot();
+}
+</script></body></html>

@@ -1,0 +1,6 @@
+Package {
+    name: "bloodapi"
+    version: "0.1.0"
+    entry: "bloodapi.main"
+    deps: [Dep { name: "blood_syntax" }, Dep { name: "tar", source: .Blood }]
+}

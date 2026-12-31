@@ -1,0 +1,252 @@
+/// Everything read from one Blood release: its packages, migration rules and public names.
+namespace bloodapi
+
+@derive(std.Json)
+pub struct Rule { pub kind: str, pub from: str, pub to: str }
+
+/// One `package.blood`. `caps` is `.None` when the manifest does not limit capabilities.
+@derive(Eq)
+pub struct Manifest { pub name: str, pub path: str, pub doc: str, pub caps: Option<Vec<str>>, pub deps: Vec<str>, pub ffi: bool }
+
+pub struct Release {
+    pub tag: str
+    pub date: str
+    pub commit: str
+    pub rules: Vec<Rule> = []
+    pub packages: std.BTreeMap<str, Manifest>
+    pub symbols: std.BTreeMap<str, Symbol>
+    /// Names that are declared but not exported.
+    pub hidden: Set<str>
+    pub files: u64 = 0
+}
+
+pub struct Failure { pub why: str }
+
+/// Files whose public names count as API: no tests, examples or fixtures.
+pub fn is_api_source(path: str) -> bool {
+    if path == "std/test.blood" { return true }
+    if !path.ends_with(".blood") || !(path.starts_with("std/") || path.starts_with("pkg/")) { return false }
+    for end in ["/package.blood", "_test.blood", "_tests.blood", "_spec.blood", "/test.blood", "/tests.blood"] { if path.ends_with(end) { return false } }
+    for dir in ["/tests/", "/examples/", "/refusals/", "/fixtures/"] { if path.contains(dir) { return false } }
+    true
+}
+
+// ---- data files, read with the same parser ----
+
+priv fn expr(t: blood_syntax.Surface, id: blood_syntax.SurfaceExprId) -> blood_syntax.SurfaceExprKind { t.exprs[blood_syntax.Ordinal.index(id)].kind.clone() }
+
+/// The text of a string literal.
+priv fn literal(t: blood_syntax.Surface, id: blood_syntax.SurfaceExprId) -> str {
+    match expr(t, id) {
+        .Lit { spelling } => {
+            if spelling.len() < 2 || !spelling.starts_with("\"") { return "" }
+            let out = std.bytes.Bytes.new()
+            let bytes: [u8] = spelling
+            let i: u64 = 1
+            while i + 1 < bytes.len() {
+                if bytes[i] == '\\' {
+                    i += 1
+                    out.push_byte(if bytes[i] == 'n' { '\n' } else if bytes[i] == 't' { '\t' } else { bytes[i] })
+                } else { out.push_byte(bytes[i]) }
+                i += 1
+            }
+            out.to_str() ?? ""
+        }
+        _ => ""
+    }
+}
+
+priv fn field(t: blood_syntax.Surface, id: blood_syntax.SurfaceExprId, name: str) -> Option<blood_syntax.SurfaceExprId> {
+    if expr(t, id) is .Construct { fields, .. } { for f in fields { if f.name == name { return .Some(f.value) } } }
+    .None
+}
+
+priv fn items(t: blood_syntax.Surface, id: Option<blood_syntax.SurfaceExprId>) -> Vec<blood_syntax.SurfaceExprId> {
+    if id is .Some(v) && expr(t, v) is .List { items } { items.clone() } else { [] }
+}
+
+pub fn read_manifest(src: str, dir: str) -> Manifest fails { blood_syntax.Rejected } {
+    let (t, root) = blood_syntax.parse_data_expr(src)?
+    let notes: Vec<str> = []
+    for l in src.lines() {
+        if l.starts_with("Package") { break }
+        if l.starts_with("///") { notes.push(l[3..l.len()].trim()) }
+    }
+    let caps: Option<Vec<str>> = .None
+    let listed = field(t, root, "caps")
+    if listed is .Some {
+        let names: Vec<str> = []
+        for c in items(t, listed) { if expr(t, c) is .ImplicitVariant { name } { names.push(name.clone()) } }
+        names.sort()
+        caps = .Some(move names)
+    }
+    let deps: Vec<str> = []
+    for d in items(t, field(t, root, "deps")) { if field(t, d, "name") is .Some(n) { deps.push(literal(t, n)) } }
+    deps.sort()
+    let name = if field(t, root, "name") is .Some(n) { literal(t, n) } else { "" }
+    Manifest { name, path: dir.clone(), doc: std.text.join(notes, "\n"), caps, deps, ffi: field(t, root, "ffi") is .Some }
+}
+
+/// The `.Rename` and `.Note` rules Blood publishes for `blood rewrite`.
+pub fn read_rules(src: str) -> Vec<Rule> fails { blood_syntax.Rejected } {
+    let (t, root) = blood_syntax.parse_data_expr(src)?
+    let out: Vec<Rule> = []
+    for r in items(t, field(t, root, "rules")) {
+        let from = field(t, r, "from") ?? field(t, r, "symbol") ?? continue
+        let to = field(t, r, "to") ?? field(t, r, "message") ?? continue
+        let kind = if field(t, r, "to") is .Some { "Rename" } else { "Note" }
+        out.push(Rule { kind, from: literal(t, from), to: literal(t, to) })
+    }
+    out
+}
+
+// ---- git ----
+
+pub struct Source { pub url: str, pub dir: str }
+
+priv fn git(args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let cmd = std.sys.command("git")
+    cmd.args = args.clone()
+    let r = std.sys.run_bytes(cmd, 1 << 30)?
+    if !(r.status is .Code(0)) || r.truncated {
+        let err = std.text.from_utf8_slice(r.stderr) ?? ""
+        fail Failure { why: "git ${std.text.join(args, " ")} failed: $err" }
+    }
+    r.stdout
+}
+
+pub fn version_of(tag: str) -> Option<(u64, u64, u64)> {
+    let p = tag.split(".")
+    if p.len() != 3 || !tag.starts_with("v") { return .None }
+    try {
+        .Some((std.num.parse_u64(p[0][1..p[0].len()])?, std.num.parse_u64(p[1])?, std.num.parse_u64(p[2])?))
+    } catch {
+        std.Malformed { .. } | std.Overflow { .. } => .None
+    }
+}
+
+/// Every published `vX.Y.Z`, oldest first.
+pub fn Source.tags(s: Source) -> Vec<str> needs { std.sys.Process } fails { std.sys.IoError, std.Malformed, Failure } {
+    let out: Vec<((u64, u64, u64), str)> = []
+    for l in std.text.from_utf8(git(["ls-remote", "--tags", "--refs", s.url.clone()])?)?.lines() {
+        let at = l.find("refs/tags/") ?? continue
+        let tag = l[at + 10..l.len()].trim()
+        if version_of(tag) is .Some(v) { out.push((v, tag)) }
+    }
+    out.sort()
+    [t.1.clone() for t in out]
+}
+
+/// The release's files, straight out of `git archive`.
+priv fn Source.files(s: Source, tag: str) -> Vec<(str, str)> needs { std.sys.Process } fails { std.sys.IoError, Failure } {
+    let tarball = git(["-C", s.dir.clone(), "archive", tag.clone(), "--", ":(glob)std/**/*.blood", ":(glob)pkg/**/*.blood", "releases", ":(exclude,glob)**/*_tests.blood"])?
+    let r = tar.Reader.new()
+    r.push(tarball)
+    r.finish()
+    let out: Vec<(str, str)> = []
+    let path = ""
+    let data = std.bytes.Bytes.new()
+    loop {
+        match r.next() catch { _ => fail Failure { why: "git archive $tag gave a bad tar" } } {
+            .Entry(h) => { path = h.path.clone(); data.clear() }
+            .Data { at, len } => data.push_bytes(r.buffer()[at..at + len])
+            .EntryEnd => if path.ends_with(".blood") {
+                let text = data.to_str() catch { std.Malformed { .. } => fail Failure { why: "$path is not UTF-8" } }
+                out.push((path.clone(), move text))
+            }
+            .End => break
+            .NeedMore => fail Failure { why: "git archive $tag ended early" }
+        }
+    }
+    out
+}
+
+priv fn parent(path: str) -> str { std.path.parent(path) ?? "" }
+
+/// The package whose folder holds `path`: the longest one, since packages nest.
+priv fn package_of(dirs: Map<str, str>, path: str) -> str {
+    let dir = parent(path)
+    loop {
+        if dirs.get_view(dir) is .Some(name) { return name.to_owned() }
+        if dir.len() == 0 { return "" }
+        dir = parent(dir)
+    }
+}
+
+/// Fetches `tag` when it is not here yet, and reads its whole public API.
+pub fn Source.read(s: Source, tag: str) -> Release needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, std.Malformed, Failure } {
+    if !std.sys.Fs.exists("${s.dir}/HEAD")? { let _ = git(["init", "-q", "--bare", s.dir.clone()])? }
+    let refs = std.text.from_utf8(git(["-C", s.dir.clone(), "tag", "--list", tag.clone()])?)?
+    if refs.trim().len() == 0 {
+        let _ = git(["-C", s.dir.clone(), "fetch", "-q", "--depth", "1", "--no-tags", s.url.clone(), "+refs/tags/$tag:refs/tags/$tag"])?
+    }
+    let facts = std.text.from_utf8(git(["-C", s.dir.clone(), "for-each-ref", "--format=%(creatordate:iso-strict)", "refs/tags/$tag"])?)?
+    let commit = std.text.from_utf8(git(["-C", s.dir.clone(), "rev-parse", "$tag^{commit}"])?)?
+    assemble(tag, facts.trim(), commit.trim(), s.files(tag)?)?
+}
+
+/// Parses every file. One that the parser refuses stops the run: a gap would read as removed names.
+pub fn assemble(tag: str, date: str, commit: str, files: Vec<(str, str)>) -> Release fails { Failure } {
+    let out = Release { tag: tag.clone(), date: date.clone(), commit: commit.clone(), packages: std.BTreeMap.new(), symbols: std.BTreeMap.new(), hidden: Set.new() }
+    let dirs: Map<str, str> = Map.new()
+    let number = tag[1..tag.len()].clone()
+    let sources: Vec<(str, Unit)> = []
+    for f in files {
+        let (path, text) = f
+        try {
+            if path.ends_with("/package.blood") {
+                let m = read_manifest(text, parent(path))?
+                dirs.insert(m.path.clone(), m.name.clone())
+                out.packages.insert(m.name.clone(), move m)
+            } else if path == "releases/migrations/to-$number.blood" {
+                out.rules = read_rules(text)?
+            } else if is_api_source(path) {
+                sources.push((path.clone(), Unit.parse(text.clone())?))
+            }
+        } catch {
+            blood_syntax.Rejected { diags } => {
+                let why = if diags[0].args.len() > 0 && diags[0].args[0] is .Word { text } { text.clone() } else { "syntax error" }
+                fail Failure { why: "$tag $path: $why. If Blood's syntax has moved on, run vendor.sh for a newer tag." }
+            }
+        }
+    }
+    out.files = sources.len()
+    let all: Vec<Symbol> = []
+    for s in sources {
+        let api = read_api(s.1)
+        for h in api.hidden { let _ = out.hidden.insert(h.clone()) }
+        let package = package_of(dirs, s.0)
+        for d in move api.symbols { d.file = s.0.clone(); d.package = package.clone(); all.push(move d) }
+    }
+    out.symbols = settle(all, mut out.hidden)
+    out
+}
+
+/// One entry per name. Per-target declarations of a name are merged, and names that hang off a
+/// private type are dropped, since nothing outside can spell them.
+priv fn settle(all: Vec<Symbol>, mut hidden: Set<str>) -> std.BTreeMap<str, Symbol> {
+    let names: Set<str> = Set.new()
+    for d in all { if d.kind != "impl" { let _ = names.insert(d.name.clone()) } }
+    let order = [i for i in 0..all.len()]
+    order.sort_by_key { i => (all[i].file.clone(), all[i].line) }
+    let out: std.BTreeMap<str, Symbol> = std.BTreeMap.new()
+    let unnameable: Vec<str> = []
+    for i in order {
+        let d = all[i]
+        let owner = if d.kind == "impl" { d.owner.clone() } else { owner_of(d.name) }
+        if owner.len() > 0 && hidden.contains(owner) && !names.contains(owner) { unnameable.push(d.name.clone()); continue }
+        if out.get_cloned(d.name) is .Some(first) {
+            if first.sig != d.sig && !first.variants.contains(d.sig) { first.variants.push(d.sig.clone()) }
+            first.body = first.body * 31 ^ d.body
+            out.insert(d.name.clone(), move first)
+        } else { out.insert(d.name.clone(), d.clone()) }
+    }
+    for n in unnameable { let _ = hidden.insert(n.clone()) }
+    out
+}
+
+pub fn owner_of(name: str) -> str {
+    let at = name.len()
+    while at > 0 && name.byte(at - 1) != '.' { at -= 1 }
+    if at < 2 { "" } else { name[0..at - 1].clone() }
+}

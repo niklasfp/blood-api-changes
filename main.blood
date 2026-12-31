@@ -1,0 +1,112 @@
+namespace bloodapi
+
+/// Keeps a history of Blood's public API up to date.
+@derive(cli.Command)
+pub struct Args {
+    @cli.Command(help: "folder with one JSON file per release", default: "history", value_name: "DIR") history: str,
+    @cli.Command(help: "Blood repository", default: "https://github.com/anomalyco/blood.git", value_name: "URL") repo: str,
+    @cli.Command(help: "git cache, safe to delete", default: ".work/blood.git", value_name: "DIR") cache: str,
+    @cli.Command(help: "how many releases to keep, newest first", default: "25", value_name: "N") keep: u64,
+    @cli.Command(help: "stop at this release", default: "", value_name: "TAG") until: str,
+    @cli.Command(help: "extract every release again") rebuild: bool,
+    @cli.Command(help: "test the history against Blood's published renames") check: bool,
+}
+
+/// The releases the history already has, oldest first.
+pub fn listed(index: str) -> Vec<str> fails { std.json.Bad } { std.json.decode<Vec<str>>(index.trim())? }
+
+/// The newest `keep` of `tags`, which are sorted oldest first.
+pub fn newest_of(tags: Vec<str>, keep: u64) -> Vec<str> {
+    let from = if tags.len() > keep { tags.len() - keep } else { 0 }
+    [tags[i].clone() for i in from..tags.len()]
+}
+
+pub fn update(a: Args) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, Failure } {
+    if a.keep < 2 { fail Failure { why: "--keep must be at least 2: one release to compare with another" } }
+    let dir = a.history.clone()
+    let index = "$dir/index.json"
+    std.sys.Fs.make_dir_all(dir)?
+    let have: Vec<str> = if !a.rebuild && std.sys.Fs.exists(index)? { listed(std.sys.Fs.read_text(index)?)? } else { [] }
+    let source = Source { url: a.repo.clone(), dir: a.cache.clone() }
+    let newest: Option<(u64, u64, u64)> = if have.len() > 0 { version_of("v${have[have.len() - 1]}") } else { .None }
+    let last = version_of(a.until)
+    let todo: Vec<str> = []
+    for t in source.tags()? {
+        let v = version_of(t)
+        if newest is .Some && v <= newest { continue }
+        if last is .Some && v > last { continue }
+        todo.push(t.clone())
+    }
+    // Starting afresh, releases that would be dropped again are not worth reading.
+    if have.len() == 0 { todo = newest_of(todo, a.keep) }
+
+    let prev: Option<Release> = if have.len() > 0 && todo.len() > 0 { .Some(source.read("v${have[have.len() - 1]}")?) } else { .None }
+    for tag in todo {
+        let start = std.perf.now_ns()
+        let next = source.read(tag)?
+        let (text, n) = delta(prev, next)
+        let number = tag[1..tag.len()].clone()
+        // The delta lands before the index names it, so a run that dies part way repeats the release.
+        std.sys.write_text("$dir/$number.json", text)?
+        have.push(number)
+        std.sys.write_text(index, "${std.json.encode(have)}\n")?
+        let ms = (std.perf.now_ns() - start) / 1_000_000
+        std.sys.Stdio.write_out("$tag: ${next.symbols.len()} symbols in ${next.files} files, +${n.added} -${n.removed} ~${n.changed}, ${n.bodies} implementation only, $ms ms\n")?
+        prev = .Some(move next)
+    }
+    let kept = newest_of(have, a.keep)
+    if kept.len() < have.len() {
+        // Every file is a difference from the one before it, so the oldest one kept is written in full.
+        let base = source.read("v${kept[0]}")?
+        let (text, _) = delta(.None, base)
+        std.sys.write_text("$dir/${kept[0]}.json", text)?
+        std.sys.write_text(index, "${std.json.encode(kept)}\n")?
+        for number in have { if !kept.contains(number) { std.sys.Fs.remove("$dir/$number.json")? } }
+        std.sys.Stdio.write_out("Dropped ${have.len() - kept.len()} older release(s); the history now starts at ${kept[0]}.\n")?
+    } else if todo.len() == 0 { std.sys.Stdio.write_out("Up to date.\n")? }
+}
+
+/// Every rename Blood publishes must name something public before the release and something public
+/// after it. The oldest release kept has no "before", so its rules are skipped. Replays the written files, so this covers the format as well as the extraction.
+pub fn check(dir: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let live: Set<str> = Set.new()
+    let good: u64 = 0
+    let bad: u64 = 0
+    let first = true
+    for number in listed(std.sys.Fs.read_text("$dir/index.json")?)? {
+        let text = std.sys.Fs.read_text("$dir/$number.json")?.trim()
+        let bytes: [u8] = text
+        let doc = std.json.Cursor.new(bytes)
+        let renames = [r.clone() for r in doc.field("rules")?.decode<Vec<Rule>>()? if r.kind == "Rename" && !first]
+        first = false
+        let before = [live.contains(r.from) for r in renames]
+        let symbols = doc.field("symbols")?
+        while symbols.next_field()? is .Some(f) {
+            if f.value.kind()? is .Number { let _ = live.remove(f.key_str()?) } else { let _ = live.insert(f.key_str()?) }
+        }
+        for i in 0..renames.len() {
+            if before[i] && live.contains(renames[i].to) { good += 1; continue }
+            bad += 1
+            std.sys.Stdio.write_out("$number: ${renames[i].from} -> ${renames[i].to} does not match\n")?
+        }
+    }
+    std.sys.Stdio.write_out("$good of ${good + bad} published renames confirmed\n")?
+    bad == 0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let a = cli.parse<Args>(std.os.args())?
+            if a.check { return if check(a.history)? { 0 } else { 1 } }
+            update(a)?
+            0
+        } catch {
+            Failure { why } => { std.sys.Stdio.eprintln(why); 1 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("could not use $path"); 1 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("unreadable text"); 1 }
+            std.json.Bad { .. } => { std.sys.Stdio.eprintln("a release file is damaged; run with --rebuild"); 1 }
+            u => cli.report(u)
+        }
+    }
+}

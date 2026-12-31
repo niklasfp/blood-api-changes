@@ -1,0 +1,5 @@
+/// `blood_syntax`: the Blood compiler's own lexer and parser, vendored. See vendor.sh.
+Package {
+    name: "blood_syntax"
+    caps: []
+}
